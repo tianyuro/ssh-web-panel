@@ -12,3 +12,15 @@ panel.db
 .idea/
 .vscode/
 .DS_Store
+
+# client build artifacts
+clients/windows/node_modules/
+clients/windows/dist-x64/
+clients/windows/dist-x86/
+clients/android/.gradle/
+clients/android/build/
+clients/android/app/build/
+clients/android/local.properties
+clients/ios/build/
+clients/ios/*.xcodeproj/
+clients/ios/*.xcworkspace/
