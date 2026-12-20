@@ -1,6 +1,6 @@
 name: OpsPanel
 options:
-  bundleIdPrefix: com.dafeiyu
+  bundleIdPrefix: com.dafeiyussh
   deploymentTarget:
     iOS: "14.0"
   createIntermediateGroups: true
@@ -16,7 +16,7 @@ targets:
       - path: OpsPanel/Assets.xcassets
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.dafeiyu.opspanel
+        PRODUCT_BUNDLE_IDENTIFIER: com.dafeiyussh.opspanel
         PRODUCT_NAME: OpsPanel
         INFOPLIST_FILE: OpsPanel/Info.plist
         TARGETED_DEVICE_FAMILY: "1"

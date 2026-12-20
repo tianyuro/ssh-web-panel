@@ -96,26 +96,26 @@ jobs:
 
       - name: Package Windows x64 (Windows 7 compatible Electron 22)
         run: >-
-          npx electron-packager . DafeiyuOps
+          npx electron-packager . 大肥鱼ssh
           --platform=win32 --arch=x64
           --out=dist-x64 --overwrite --asar
           --icon=build/icon.ico --app-version=1.0.0
           --win32metadata.CompanyName=Dafeiyu
-          --win32metadata.FileDescription=Dafeiyu Ops Panel
+          --win32metadata.FileDescription=DafeiyuSSH
 
       - name: Package Windows ia32 (Windows 7 compatible Electron 22)
         run: >-
-          npx electron-packager . DafeiyuOps
+          npx electron-packager . 大肥鱼ssh
           --platform=win32 --arch=ia32
           --out=dist-x86 --overwrite --asar
           --icon=build/icon.ico --app-version=1.0.0
           --win32metadata.CompanyName=Dafeiyu
-          --win32metadata.FileDescription=Dafeiyu Ops Panel
+          --win32metadata.FileDescription=DafeiyuSSH
 
       - name: Zip Windows builds
         run: |
-          Compress-Archive -Path "dist-x64\DafeiyuOps-win32-x64" -DestinationPath "ops-panel-windows-x64.zip" -Force
-          Compress-Archive -Path "dist-x86\DafeiyuOps-win32-ia32" -DestinationPath "ops-panel-windows-ia32.zip" -Force
+          Compress-Archive -Path "dist-x64\大肥鱼ssh-win32-x64" -DestinationPath "ops-panel-windows-x64.zip" -Force
+          Compress-Archive -Path "dist-x86\大肥鱼ssh-win32-ia32" -DestinationPath "ops-panel-windows-ia32.zip" -Force
 
       - name: Upload Windows builds
         uses: actions/upload-artifact@v4

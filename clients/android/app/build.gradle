@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.dafeiyu.opspanel'
+    namespace 'com.dafeiyussh.opspanel'
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.dafeiyu.opspanel'
+        applicationId 'com.dafeiyussh.opspanel'
         minSdk 24
         targetSdk 34
         versionCode 1

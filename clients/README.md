@@ -1,6 +1,6 @@
 # 客户端构建
 
-这里包含大肥鱼云运维面板（https://ssh-web.cc.cd）的三个客户端壳：
+这里包含大肥鱼ssh面板（https://ssh-web.cc.cd）的三个客户端：
 
 | 目录 | 产物 | 要求 |
 |---|---|---|
@@ -10,6 +10,7 @@
 
 ## 说明
 
+- 应用名称统一为 **大肥鱼ssh**；Android APK 包名为 `com.dafeiyussh.opspanel`，iOS Bundle ID 同为 `com.dafeiyussh.opspanel`，Windows 可执行文件为 `大肥鱼ssh.exe`。
 - APK 使用 WebView 承载面板，已处理：
   - `onShowFileChooser` 文件上传
   - Cookie / DOM Storage / 第三方登录 Cookie

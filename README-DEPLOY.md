@@ -1,4 +1,4 @@
-# 大肥鱼云运维（SSH Web Panel）部署说明
+# 大肥鱼ssh（SSH Web Panel）部署说明
 
 - 访问地址：https://ssh-web.cc.cd
 - 服务器：阿里云 ECS 8.137.199.97 / Ubuntu 22.04

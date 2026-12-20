@@ -1,7 +1,7 @@
 {
-  "name": "dafeiyu-ops-desktop",
+  "name": "dafeiyussh",
   "version": "1.0.0",
-  "description": "大肥鱼云运维桌面客户端",
+  "description": "大肥鱼ssh桌面客户端",
   "main": "main.js",
   "private": true,
   "author": "Dafeiyu",

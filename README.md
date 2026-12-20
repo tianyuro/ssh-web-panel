@@ -1,4 +1,4 @@
-# 大肥鱼云运维（SSH Web Panel）
+# 大肥鱼ssh（SSH Web Panel）
 
 一个基于 **Web + SSH** 的云端运维面板：用户通过浏览器注册 / 登录（邮箱密码或 GitHub OAuth），添加自己的服务器后，经由 SSH 管理 Nginx 配置、网站文件和防火墙端口。
 
