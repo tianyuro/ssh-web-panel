@@ -17,9 +17,13 @@ panel.db
 clients/windows/node_modules/
 clients/windows/dist-x64/
 clients/windows/dist-x86/
+clients/windows/backend/
+clients/windows/backend-x64/
+clients/windows/backend-x86/
 clients/android/.gradle/
 clients/android/build/
 clients/android/app/build/
+clients/android/app/src/main/python/
 clients/android/local.properties
 clients/ios/build/
 clients/ios/*.xcodeproj/

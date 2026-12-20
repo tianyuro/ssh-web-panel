@@ -91,23 +91,122 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Set up Python 3.8 x64 (Windows 7 backend)
+        id: py64
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+          architecture: 'x64'
+
+      - name: Set up Python 3.8 x86 (Windows 7 backend)
+        id: py86
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+          architecture: 'x86'
+
+      - name: Build local Python backend
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = "${{ github.workspace }}"
+          $py64 = "${{ steps.py64.outputs.pythonLocation }}\python.exe"
+          $py86 = "${{ steps.py86.outputs.pythonLocation }}\python.exe"
+
+          foreach ($py in @($py64, $py86)) {
+            & $py -m pip install -r requirements-win7.txt
+          }
+
+          foreach ($arch in @('x64', 'x86')) {
+            $build = Join-Path $env:RUNNER_TEMP "backend-$arch"
+            if (Test-Path $build) { Remove-Item $build -Recurse -Force }
+            New-Item -ItemType Directory -Force $build | Out-Null
+            Copy-Item "$repo\app.py" -Destination $build
+            Copy-Item "$repo\local_runner.py" -Destination $build
+            Copy-Item "$repo\static" -Destination $build -Recurse
+            $py = if ($arch -eq 'x64') { $py64 } else { $py86 }
+            Push-Location $build
+            try {
+              & $py -m PyInstaller --noconfirm --clean --onefile --name backend --distpath dist --workpath build --specpath . --add-data "static;static" local_runner.py
+              if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed for $arch" }
+              $dest = Join-Path $repo "clients\windows\backend-$arch"
+              New-Item -ItemType Directory -Force $dest | Out-Null
+              Copy-Item (Join-Path $build "dist\backend.exe") (Join-Path $dest "backend.exe") -Force
+            } finally {
+              Pop-Location
+            }
+          }
+
+      - name: Smoke test local backend
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "${{ github.workspace }}\clients\windows\backend-x64\backend.exe"
+          $out = Join-Path $env:RUNNER_TEMP 'backend-smoke.out'
+          $err = Join-Path $env:RUNNER_TEMP 'backend-smoke.err'
+          Remove-Item $out, $err -ErrorAction SilentlyContinue
+          $env:PANEL_DATA_DIR = Join-Path $env:RUNNER_TEMP 'backend-smoke-data'
+          $env:PANEL_LOCAL_PORT = '0'
+          $proc = Start-Process -FilePath $exe -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden
+          $port = $null
+          for ($i = 0; $i -lt 120; $i++) {
+            Start-Sleep -Milliseconds 250
+            if (Test-Path $out) {
+              $line = Get-Content $out -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($line -match '^\d+$') { $port = [int]$line; break }
+            }
+            if ($proc.HasExited) { break }
+          }
+          if (-not $port) {
+            if (Test-Path $err) { Get-Content $err }
+            throw 'Local backend did not print a port'
+          }
+          $me = $null
+          for ($i = 0; $i -lt 40; $i++) {
+            try {
+              $me = Invoke-RestMethod "http://127.0.0.1:$port/api/me" -TimeoutSec 2
+              if ($me.logged_in -eq $true) { break }
+            } catch {
+              Start-Sleep -Milliseconds 250
+            }
+          }
+          if (-not $me -or $me.logged_in -ne $true -or $me.local_mode -ne $true) {
+            if (Test-Path $err) { Get-Content $err }
+            throw 'Local backend /api/me check failed'
+          }
+          if (Test-Path $err) { Get-Content $err }
+          taskkill.exe /PID $proc.Id /T /F | Out-Null
+          Write-Host "Local backend OK, port=$port"
+
       - name: Install Electron and packager
         run: npm install --no-audit --no-fund
+
+      - name: Prepare x64 local backend
+        run: |
+          New-Item -ItemType Directory -Force backend | Out-Null
+          Copy-Item "backend-x64\backend.exe" "backend\backend.exe" -Force
 
       - name: Package Windows x64 (Windows 7 compatible Electron 22)
         run: >-
           npx electron-packager . 大肥鱼ssh
           --platform=win32 --arch=x64
           --out=dist-x64 --overwrite --asar
+          --extra-resource=backend
           --icon=build/icon.ico --app-version=1.0.0
           --win32metadata.CompanyName=Dafeiyu
           --win32metadata.FileDescription=DafeiyuSSH
+
+      - name: Prepare x86 local backend
+        run: Copy-Item "backend-x86\backend.exe" "backend\backend.exe" -Force
 
       - name: Package Windows ia32 (Windows 7 compatible Electron 22)
         run: >-
           npx electron-packager . 大肥鱼ssh
           --platform=win32 --arch=ia32
           --out=dist-x86 --overwrite --asar
+          --extra-resource=backend
           --icon=build/icon.ico --app-version=1.0.0
           --win32metadata.CompanyName=Dafeiyu
           --win32metadata.FileDescription=DafeiyuSSH

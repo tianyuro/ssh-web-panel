@@ -4,7 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>大肥鱼ssh</title>
+<script>
+    if (new URLSearchParams(location.search).get('local') === '1') {
+        document.documentElement.classList.add('local-mode');
+    }
+</script>
 <style>
+    html.local-mode #authView { display: none !important; }
+    html.local-mode #logoutBtn { display: none !important; }
     * { box-sizing: border-box; }
     :root {
         --bg: #0b0d14;
@@ -255,7 +262,7 @@
         </div>
         <div class="topbar-right">
             <div class="user-chip"><span class="user-dot"></span><span id="userLabel">-</span></div>
-            <button class="btn small" onclick="logout()">退出</button>
+            <button class="btn small" id="logoutBtn" onclick="logout()">退出</button>
         </div>
     </header>
     <div class="layout">
@@ -462,6 +469,7 @@ const state = {
     editingIsNew: false,
     authMode: 'login',
     authType: 'password',
+    localMode: new URLSearchParams(location.search).get('local') === '1',
 };
 
 function esc(s) {
@@ -486,7 +494,7 @@ async function api(url, opts) {
     const r = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {}));
     let data = {};
     try { data = await r.json(); } catch (e) { data = { success: false, message: '服务器返回异常' }; }
-    if (r.status === 401 && !url.startsWith('/api/login') && !url.startsWith('/api/register')) {
+    if (r.status === 401 && !state.localMode && !url.startsWith('/api/login') && !url.startsWith('/api/register')) {
         showAuth();
     }
     return data;
@@ -548,6 +556,13 @@ $('authForm').addEventListener('submit', async e => {
     }
 });
 function showAuth() {
+    if (state.localMode) {
+        $('authView').classList.add('hidden');
+        $('appView').classList.remove('hidden');
+        $('emptyMain').classList.remove('hidden');
+        $('emptyMain').innerHTML = '<b>本地服务启动失败</b><br>请关闭并重新打开应用。';
+        return;
+    }
     $('authView').classList.remove('hidden');
     $('appView').classList.add('hidden');
     $('authPwd').value = '';
@@ -586,7 +601,9 @@ async function bootApp() {
     if (!r.logged_in) { state.githubEnabled = r.github_enabled; showAuth(); return; }
     state.me = r;
     state.githubEnabled = r.github_enabled;
-    $('userLabel').textContent = r.name + (r.github_login ? ' · GitHub' : '');
+    state.localMode = !!r.local_mode || state.localMode;
+    document.documentElement.classList.toggle('local-mode', state.localMode);
+    $('userLabel').textContent = state.localMode ? '本地模式' : (r.name + (r.github_login ? ' · GitHub' : ''));
     showApp();
     await loadServers();
 }
@@ -594,9 +611,11 @@ async function boot() {
     try {
         const r = await api('/api/me');
         state.githubEnabled = r.github_enabled;
+        state.localMode = !!r.local_mode || state.localMode;
+        document.documentElement.classList.toggle('local-mode', state.localMode);
         if (r.logged_in) {
             state.me = r;
-            $('userLabel').textContent = r.name + (r.github_login ? ' · GitHub' : '');
+            $('userLabel').textContent = state.localMode ? '本地模式' : (r.name + (r.github_login ? ' · GitHub' : ''));
             showApp();
             await loadServers();
         } else {

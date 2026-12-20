@@ -22,16 +22,50 @@ from flask import Flask, jsonify, request, send_from_directory, session, redirec
 from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get('PANEL_DB_PATH', os.path.join(BASE_DIR, 'panel.db'))
-PUBLIC_URL = os.environ.get('PANEL_PUBLIC_URL', 'https://ssh-web.cc.cd').rstrip('/')
-SECRET_KEY = os.environ.get('PANEL_SECRET_KEY') or secrets.token_hex(32)
-FERNET_KEY = os.environ.get('PANEL_FERNET_KEY') or base64.urlsafe_b64encode(
-    hashlib.sha256(SECRET_KEY.encode()).digest()).decode()
+LOCAL_MODE = (os.environ.get('PANEL_LOCAL_MODE') or '').strip().lower() in ('1', 'true', 'yes', 'on')
+LOCAL_USER_ID = int(os.environ.get('PANEL_LOCAL_USER_ID') or '1')
+LOCAL_DATA_DIR = ''
+if LOCAL_MODE:
+    LOCAL_DATA_DIR = os.environ.get('PANEL_DATA_DIR') or os.path.join(BASE_DIR, 'local-data')
+    os.makedirs(LOCAL_DATA_DIR, exist_ok=True)
+    DB_PATH = os.environ.get('PANEL_DB_PATH') or os.path.join(LOCAL_DATA_DIR, 'panel.db')
+    key_path = os.path.join(LOCAL_DATA_DIR, 'local-keys.json')
+    keys = {}
+    try:
+        with open(key_path, 'r', encoding='utf-8') as f:
+            keys = json.load(f) or {}
+    except (OSError, ValueError):
+        keys = {}
+    SECRET_KEY = os.environ.get('PANEL_SECRET_KEY') or keys.get('secret_key') or secrets.token_hex(32)
+    FERNET_KEY = os.environ.get('PANEL_FERNET_KEY') or keys.get('fernet_key') or base64.urlsafe_b64encode(os.urandom(32)).decode()
+    if keys.get('secret_key') != SECRET_KEY or keys.get('fernet_key') != FERNET_KEY:
+        keys = {'secret_key': SECRET_KEY, 'fernet_key': FERNET_KEY}
+        try:
+            tmp_path = key_path + '.tmp'
+            with open(tmp_path, 'w', encoding='utf-8') as f:
+                json.dump(keys, f)
+            os.replace(tmp_path, key_path)
+            try:
+                os.chmod(key_path, 0o600)
+            except OSError:
+                pass
+        except OSError:
+            pass
+    PUBLIC_URL = (os.environ.get('PANEL_PUBLIC_URL') or 'http://127.0.0.1').rstrip('/')
+else:
+    DB_PATH = os.environ.get('PANEL_DB_PATH', os.path.join(BASE_DIR, 'panel.db'))
+    PUBLIC_URL = os.environ.get('PANEL_PUBLIC_URL', 'https://ssh-web.cc.cd').rstrip('/')
+    SECRET_KEY = os.environ.get('PANEL_SECRET_KEY') or secrets.token_hex(32)
+    FERNET_KEY = os.environ.get('PANEL_FERNET_KEY') or base64.urlsafe_b64encode(
+        hashlib.sha256(SECRET_KEY.encode()).digest()).decode()
 FERNET = Fernet(FERNET_KEY.encode() if isinstance(FERNET_KEY, str) else FERNET_KEY)
 
 GITHUB_CLIENT_ID = (os.environ.get('GITHUB_CLIENT_ID') or '').strip()
 GITHUB_CLIENT_SECRET = (os.environ.get('GITHUB_CLIENT_SECRET') or '').strip()
 GITHUB_REDIRECT_URI = (os.environ.get('GITHUB_REDIRECT_URI') or (PUBLIC_URL + '/auth/github/callback')).strip()
+if LOCAL_MODE:
+    GITHUB_CLIENT_ID = ''
+    GITHUB_CLIENT_SECRET = ''
 
 app = Flask(__name__, static_folder='static')
 app.secret_key = SECRET_KEY
@@ -89,6 +123,10 @@ def init_db():
         passphrase_enc TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)''')
+    if LOCAL_MODE:
+        conn.execute(
+            'INSERT OR IGNORE INTO users (id, email, password, display_name) VALUES (?,?,?,?)',
+            (LOCAL_USER_ID, 'local@localhost', '', '本地用户'))
     conn.commit()
     conn.close()
 
@@ -110,6 +148,11 @@ def decrypt(token):
 # ---------------- auth helpers ----------------
 
 def current_user():
+    if LOCAL_MODE:
+        conn = db()
+        row = conn.execute('SELECT * FROM users WHERE id=?', (LOCAL_USER_ID,)).fetchone()
+        conn.close()
+        return row
     uid = session.get('uid')
     if not uid:
         return None
@@ -129,7 +172,7 @@ def login_required(fn):
 
 
 def github_enabled():
-    return bool(GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET)
+    return bool(GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET) and not LOCAL_MODE
 
 
 @app.route('/')
@@ -141,7 +184,7 @@ def index():
 def api_me():
     user = current_user()
     if not user:
-        return jsonify({'logged_in': False, 'github_enabled': github_enabled()})
+        return jsonify({'logged_in': False, 'github_enabled': github_enabled(), 'local_mode': LOCAL_MODE})
     return jsonify({
         'logged_in': True,
         'id': user['id'],
@@ -149,11 +192,14 @@ def api_me():
         'name': user['display_name'] or user['github_login'] or (user['email'] or '').split('@')[0],
         'github_login': user['github_login'] or '',
         'github_enabled': github_enabled(),
+        'local_mode': LOCAL_MODE,
     })
 
 
 @app.route('/api/register', methods=['POST'])
 def api_register():
+    if LOCAL_MODE:
+        return jsonify({'success': False, 'message': '本地版不使用注册流程'}), 404
     data = request.get_json(silent=True) or {}
     email = (data.get('email') or '').strip().lower()
     password = data.get('password') or ''
@@ -182,6 +228,8 @@ def api_register():
 
 @app.route('/api/login', methods=['POST'])
 def api_login():
+    if LOCAL_MODE:
+        return jsonify({'success': False, 'message': '本地版不使用登录流程'}), 404
     data = request.get_json(silent=True) or {}
     email = (data.get('email') or '').strip().lower()
     password = data.get('password') or ''
@@ -200,6 +248,8 @@ def api_login():
 
 @app.route('/api/logout', methods=['POST'])
 def api_logout():
+    if LOCAL_MODE:
+        return jsonify({'success': False, 'message': '本地版不使用登录流程'}), 404
     session.clear()
     return jsonify({'success': True})
 
@@ -208,6 +258,8 @@ def api_logout():
 
 @app.route('/auth/github')
 def auth_github():
+    if LOCAL_MODE:
+        return 'Not Found', 404
     if not github_enabled():
         return redirect('/?oauth_error=github_not_configured')
     state = secrets.token_urlsafe(24)
@@ -223,6 +275,8 @@ def auth_github():
 
 @app.route('/auth/github/callback')
 def auth_github_callback():
+    if LOCAL_MODE:
+        return 'Not Found', 404
     if not github_enabled():
         return redirect('/?oauth_error=github_not_configured')
     error = request.args.get('error')
