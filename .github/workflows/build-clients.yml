@@ -165,3 +165,42 @@ jobs:
           name: ops-panel-ios-ipa
           path: clients/ios/build/OpsPanel-unsigned.ipa
           if-no-files-found: error
+
+  publish:
+    needs: [android, windows, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: ops-panel-*
+
+      - name: Prepare SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          PORT="${SSH_PORT:-22}"
+          ssh-keyscan -p "$PORT" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          touch ~/.ssh/known_hosts
+
+      - name: Copy builds to server
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -e
+          PORT="${SSH_PORT:-22}"
+          USER="${SSH_USER:-root}"
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -p $PORT -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          SCP_OPTS="-i $HOME/.ssh/deploy_key -P $PORT -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          ssh $SSH_OPTS "$USER@$SSH_HOST" 'mkdir -p /root/client-builds'
+          scp $SCP_OPTS artifacts/ops-panel-android-apk/ops-panel-android-signed.apk artifacts/ops-panel-ios-ipa/OpsPanel-unsigned.ipa "$USER@$SSH_HOST:/root/client-builds/"
+          scp $SCP_OPTS artifacts/ops-panel-windows/*.zip "$USER@$SSH_HOST:/root/client-builds/"
