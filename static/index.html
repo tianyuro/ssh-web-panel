@@ -319,7 +319,7 @@
                     </div>
                     <div class="split">
                         <div class="card" style="padding:12px">
-                            <div class="side-head" style="margin-bottom:8px"><h2 style="font-size:12px;color:var(--muted);margin:0">配置文件</h2></div>
+                            <div class="side-head" style="margin-bottom:8px"><h2 style="font-size:12px;color:var(--muted);margin:0">配置文件</h2><button class="btn small primary" onclick="openNginxNew()">+ 新建配置</button></div>
                             <div id="nginxFileList" class="file-list"></div>
                             <div class="side-head" style="margin:16px 0 8px"><h2 style="font-size:12px;color:var(--muted);margin:0">站点</h2></div>
                             <div id="nginxSiteList"></div>
@@ -403,6 +403,30 @@
         <div class="modal-actions">
             <button class="btn" onclick="closeModal('serverMask')">取消</button>
             <button class="btn primary" id="srvSaveBtn" onclick="saveServer()">测试连接并保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 新增 Nginx 配置 -->
+<div class="mask" id="nginxNewMask">
+    <div class="modal wide">
+        <h3>新增 Nginx 配置</h3>
+        <p class="hint">可创建站点配置（<span class="mono">sites-available</span>）或全局配置片段（<span class="mono">conf.d</span>）。创建时会自动执行 <span class="mono">nginx -t</span>，校验失败会自动清理。</p>
+        <div class="form-grid">
+            <div class="field"><label>配置类型</label>
+                <select id="nginxNewType" onchange="nginxNewTypeChanged()">
+                    <option value="sites-available">站点配置（sites-available）</option>
+                    <option value="conf.d">全局配置片段（conf.d）</option>
+                </select>
+            </div>
+            <div class="field"><label>文件名</label><input id="nginxNewName" type="text" placeholder="例如 my-site 或 custom.conf" maxlength="90"></div>
+        </div>
+        <label class="check" id="nginxNewEnableWrap" style="margin-bottom:12px"><input id="nginxNewEnable" type="checkbox" checked>创建后立即启用站点（仅 sites-available）</label>
+        <div class="field"><label>配置内容</label><textarea id="nginxNewContent" spellcheck="false" style="width:100%;min-height:280px" oninput="this.dataset.edited='1'"></textarea></div>
+        <div class="err" id="nginxNewErr"></div>
+        <div class="modal-actions">
+            <button class="btn" onclick="closeModal('nginxNewMask')">取消</button>
+            <button class="btn primary" id="nginxNewBtn" onclick="createNginxConfig()">创建并校验</button>
         </div>
     </div>
 </div>
@@ -812,10 +836,7 @@ async function loadNginx() {
         $('nginxSaveBtn').disabled = true;
     }
 }
-$('nginxFileList').addEventListener('click', async e => {
-    const item = e.target.closest('[data-path]');
-    if (!item) return;
-    const path = item.dataset.path;
+async function loadNginxFile(path) {
     const r = await api('/api/servers/' + state.server.id + '/nginx/config?path=' + encodeURIComponent(path));
     if (!r.success) { toast(r.message || '读取失败', 'err'); return; }
     state.nginxFile = path;
@@ -823,6 +844,11 @@ $('nginxFileList').addEventListener('click', async e => {
     $('nginxPathLabel').textContent = path;
     $('nginxSaveBtn').disabled = false;
     renderNginxFiles();
+}
+$('nginxFileList').addEventListener('click', e => {
+    const item = e.target.closest('[data-path]');
+    if (!item) return;
+    loadNginxFile(item.dataset.path);
 });
 $('nginxSiteList').addEventListener('click', async e => {
     const btn = e.target.closest('[data-site]');
@@ -854,6 +880,66 @@ async function reloadNginx() {
     const r = await postJSON('/api/servers/' + state.server.id + '/nginx/reload', {});
     if (!r.success) { toast(r.message || '重载失败', 'err'); return; }
     toast(r.message || '已重载', 'ok');
+}
+function nginxDefaultTemplate(type) {
+    if (type === 'conf.d') {
+        return '# 全局 Nginx 配置片段\n# 例如：\n# client_max_body_size 20m;\n';
+    }
+    return 'server {\n' +
+        '    listen 80;\n' +
+        '    listen [::]:80;\n' +
+        '    server_name example.com;\n\n' +
+        '    root /var/www/example;\n' +
+        '    index index.html index.htm;\n\n' +
+        '    location / {\n' +
+        '        try_files $uri $uri/ =404;\n' +
+        '    }\n' +
+        '}\n';
+}
+function openNginxNew() {
+    if (!state.server) return;
+    $('nginxNewType').value = 'sites-available';
+    $('nginxNewName').value = '';
+    $('nginxNewEnable').checked = true;
+    $('nginxNewErr').textContent = '';
+    $('nginxNewContent').value = nginxDefaultTemplate('sites-available');
+    $('nginxNewContent').dataset.edited = '';
+    nginxNewTypeChanged();
+    openModal('nginxNewMask');
+    $('nginxNewName').focus();
+}
+function nginxNewTypeChanged() {
+    const type = $('nginxNewType').value;
+    $('nginxNewEnableWrap').style.display = type === 'sites-available' ? 'flex' : 'none';
+    $('nginxNewName').placeholder = type === 'sites-available' ? '例如 my-site' : '例如 custom（自动补 .conf）';
+    if ($('nginxNewContent').dataset.edited !== '1') {
+        $('nginxNewContent').value = nginxDefaultTemplate(type);
+    }
+}
+async function createNginxConfig() {
+    if (!state.server) return;
+    const payload = {
+        kind: $('nginxNewType').value,
+        name: $('nginxNewName').value.trim(),
+        content: $('nginxNewContent').value,
+        enable: $('nginxNewEnable').checked,
+    };
+    const err = $('nginxNewErr');
+    err.textContent = '';
+    if (!payload.name) { err.textContent = '请填写文件名'; return; }
+    $('nginxNewBtn').disabled = true;
+    try {
+        const r = await postJSON('/api/servers/' + state.server.id + '/nginx/config/new', payload);
+        if (!r.success) { err.textContent = r.message || '创建失败'; return; }
+        closeModal('nginxNewMask');
+        toast(r.message || '配置已创建', 'ok');
+        await loadNginx();
+        await loadNginxFile(r.path);
+    } catch (e) {
+        err.textContent = '网络异常，请稍后重试';
+    } finally {
+        $('nginxNewBtn').disabled = false;
+    }
 }
 
 /* ================= files ================= */

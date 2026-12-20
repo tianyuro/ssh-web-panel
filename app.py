@@ -702,6 +702,76 @@ def nginx_config_save(server):
     return jsonify({'success': True, 'message': '配置已保存并通过校验，Nginx 已重载'})
 
 
+@app.route('/api/servers/<int:sid>/nginx/config/new', methods=['POST'])
+@server_route
+def nginx_config_create(server):
+    data = request.get_json(silent=True) or {}
+    kind = (data.get('kind') or 'sites-available').strip()
+    name = (data.get('name') or '').strip()
+    content = data.get('content')
+    enable = bool(data.get('enable', True))
+    if kind not in ('sites-available', 'conf.d'):
+        return jsonify({'success': False, 'message': '配置类型不正确'}), 400
+    if not isinstance(content, str) or len(content.encode('utf-8')) > 2 * 1024 * 1024:
+        return jsonify({'success': False, 'message': '内容不合法或过大'}), 400
+
+    if kind == 'sites-available':
+        if not SERVER_NAME_RE.fullmatch(name):
+            return jsonify({'success': False, 'message': '站点配置文件名不合法'}), 400
+        path = '/etc/nginx/sites-available/' + name
+        enabled_path = '/etc/nginx/sites-enabled/' + name
+    else:
+        if not name.endswith('.conf'):
+            name += '.conf'
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*\.conf', name):
+            return jsonify({'success': False, 'message': '配置文件名不合法'}), 400
+        path = '/etc/nginx/conf.d/' + name
+        enabled_path = None
+
+    if not valid_nginx_path(path):
+        return jsonify({'success': False, 'message': '配置文件路径不合法'}), 400
+
+    with Remote(server) as remote:
+        try:
+            remote.run('test -e ' + shlex.quote(path), sudo=True)
+            return jsonify({'success': False, 'message': '配置文件已存在，请直接编辑或换个名字'}), 409
+        except RemoteError:
+            pass
+        if enabled_path:
+            try:
+                remote.run('test -e ' + shlex.quote(enabled_path), sudo=True)
+                return jsonify({'success': False, 'message': 'sites-enabled 中已存在同名站点，请先处理'}), 409
+            except RemoteError:
+                pass
+
+        try:
+            remote.write_text(path, content)
+            if enabled_path:
+                # 无论是否启用，都先临时链接以让 nginx -t 校验
+                remote.run('ln -sfn -- %s %s' % (shlex.quote(path), shlex.quote(enabled_path)), sudo=True)
+            remote.run('nginx -t', sudo=True)
+            if enabled_path and not enable:
+                remote.run('rm -f -- ' + shlex.quote(enabled_path), sudo=True)
+                message = '配置已创建并通过校验（未启用站点）'
+            else:
+                remote.run('systemctl reload nginx', sudo=True)
+                message = ('配置已创建并生效（conf.d）' if kind == 'conf.d'
+                           else '配置已创建并启用，Nginx 已重载')
+        except RemoteError as e:
+            try:
+                if enabled_path:
+                    remote.run('rm -f -- ' + shlex.quote(enabled_path), sudo=True)
+                remote.run('rm -f -- ' + shlex.quote(path), sudo=True)
+            except Exception:
+                pass
+            return jsonify({'success': False, 'message': '创建失败，Nginx 校验未通过，已清理：%s' % e}), 400
+
+    return jsonify({
+        'success': True, 'message': message, 'path': path, 'name': name, 'kind': kind,
+        'enabled': True if kind == 'conf.d' else enable,
+    })
+
+
 @app.route('/api/servers/<int:sid>/nginx/reload', methods=['POST'])
 @server_route
 def nginx_reload(server):
