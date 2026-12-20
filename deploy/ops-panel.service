@@ -1,0 +1,16 @@
+[Unit]
+Description=Ops Panel (web SSH server management)
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/ops-panel
+EnvironmentFile=/etc/ops-panel.env
+ExecStart=/var/www/ops-panel/venv/bin/gunicorn -w 2 --timeout 120 -b 127.0.0.1:8002 --access-logfile - --error-logfile - app:app
+Restart=always
+RestartSec=3
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

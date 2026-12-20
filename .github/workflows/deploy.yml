@@ -1,0 +1,73 @@
+name: Deploy ops-panel
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-panel-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Python syntax
+        run: python3 -m py_compile app.py
+
+      - name: Prepare SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          touch ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          PORT="${SSH_PORT:-22}"
+          ssh-keyscan -p "$PORT" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Upload source files
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -e
+          PORT="${SSH_PORT:-22}"
+          USER="${SSH_USER:-root}"
+          SSH_CMD="ssh -i $HOME/.ssh/deploy_key -p $PORT -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          rsync -az -e "$SSH_CMD" app.py requirements.txt README.md "$USER@$SSH_HOST:/var/www/ops-panel/"
+          rsync -az -e "$SSH_CMD" static/ "$USER@$SSH_HOST:/var/www/ops-panel/static/"
+
+      - name: Install dependencies and restart
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -e
+          PORT="${SSH_PORT:-22}"
+          USER="${SSH_USER:-root}"
+          ssh -i "$HOME/.ssh/deploy_key" -p "$PORT" \
+            -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            "$USER@$SSH_HOST" '
+              set -e
+              cd /var/www/ops-panel
+              [ -d venv ] || python3 -m venv venv
+              ./venv/bin/pip install -q -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+              ./venv/bin/python -m py_compile app.py
+              systemctl restart ops-panel
+              sleep 3
+              systemctl is-active ops-panel
+            '
