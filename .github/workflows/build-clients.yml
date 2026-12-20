@@ -241,6 +241,20 @@ jobs:
             clients/windows/ops-panel-windows-ia32.zip
           if-no-files-found: error
 
+      - name: Collect Windows local update files
+        run: |
+          New-Item -ItemType Directory -Force win-local | Out-Null
+          Copy-Item "backend-x64\backend.exe" "win-local\backend-x64.exe" -Force
+          Copy-Item "backend-x86\backend.exe" "win-local\backend-x86.exe" -Force
+          Copy-Item "dist-x64\大肥鱼ssh-win32-x64\resources\app.asar" "win-local\app.asar" -Force
+
+      - name: Upload Windows local update files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ops-panel-win-local
+          path: clients/windows/win-local/*
+          if-no-files-found: error
+
   ios:
     runs-on: macos-latest
     steps:
@@ -285,11 +299,23 @@ jobs:
     needs: [android, windows, ios]
     runs-on: ubuntu-latest
     steps:
-      - name: Download artifacts
+      - name: Download Android artifact
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
-          pattern: ops-panel-*
+          name: ops-panel-android-apk
+          path: artifacts/android
+
+      - name: Download iOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ops-panel-ios-ipa
+          path: artifacts/ios
+
+      - name: Download Windows local files
+        uses: actions/download-artifact@v4
+        with:
+          name: ops-panel-win-local
+          path: artifacts/win-local
 
       - name: Prepare SSH
         env:
@@ -317,5 +343,4 @@ jobs:
           SSH_OPTS="-i $HOME/.ssh/deploy_key -p $PORT -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           SCP_OPTS="-i $HOME/.ssh/deploy_key -P $PORT -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           ssh $SSH_OPTS "$USER@$SSH_HOST" 'mkdir -p /root/client-builds'
-          scp $SCP_OPTS artifacts/ops-panel-android-apk/ops-panel-android-signed.apk artifacts/ops-panel-ios-ipa/OpsPanel-unsigned.ipa "$USER@$SSH_HOST:/root/client-builds/"
-          scp $SCP_OPTS artifacts/ops-panel-windows/*.zip "$USER@$SSH_HOST:/root/client-builds/"
+          scp $SCP_OPTS artifacts/android/ops-panel-android-signed.apk artifacts/ios/OpsPanel-unsigned.ipa artifacts/win-local/backend-x64.exe artifacts/win-local/backend-x86.exe artifacts/win-local/app.asar "$USER@$SSH_HOST:/root/client-builds/"

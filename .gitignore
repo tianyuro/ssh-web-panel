@@ -20,6 +20,7 @@ clients/windows/dist-x86/
 clients/windows/backend/
 clients/windows/backend-x64/
 clients/windows/backend-x86/
+clients/windows/win-local/
 clients/android/.gradle/
 clients/android/build/
 clients/android/app/build/
