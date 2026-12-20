@@ -3,7 +3,11 @@ name: Build clients
 on:
   push:
     paths:
+      - 'app.py'
+      - 'local_runner.py'
+      - 'static/**'
       - 'clients/**'
+      - 'requirements-win7.txt'
       - '.github/workflows/build-clients.yml'
   workflow_dispatch:
 
@@ -25,6 +29,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Set up Python 3.11 (Chaquopy)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Prepare local Python backend
+        run: |
+          set -e
+          mkdir -p clients/android/app/src/main/python/static
+          cp app.py local_runner.py clients/android/app/src/main/python/
+          cp static/index.html clients/android/app/src/main/python/static/
 
       - name: Install Android platform and build tools
         run: |
@@ -111,8 +127,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = "${{ github.workspace }}"
-          $py64 = "${{ steps.py64.outputs.pythonLocation }}\python.exe"
-          $py86 = "${{ steps.py86.outputs.pythonLocation }}\python.exe"
+          $py64 = "${{ steps.py64.outputs.python-path }}"
+          $py86 = "${{ steps.py86.outputs.python-path }}"
 
           foreach ($py in @($py64, $py86)) {
             & $py -m pip install -r requirements-win7.txt

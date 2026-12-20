@@ -7,11 +7,11 @@ import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
-import android.net.http.SslError;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.Log;
 import android.view.View;
 import android.webkit.CookieManager;
-import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebChromeClient.FileChooserParams;
@@ -21,9 +21,25 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 
+import com.chaquo.python.PyObject;
+import com.chaquo.python.Python;
+import com.chaquo.python.android.AndroidPlatform;
+
 public class MainActivity extends Activity {
-    private static final String HOME_URL = "https://ssh-web.cc.cd/";
+    private static final String TAG = "DafeiyuSSH";
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final Object SERVER_LOCK = new Object();
+    private static volatile int localPort = -1;
+    private static volatile boolean serverStarting = false;
+
+    private static final String LOADING_HTML =
+            "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+            "<style>html,body{margin:0;height:100%;background:#0b0d14;color:#e8ebf2;font-family:sans-serif}" +
+            "body{display:flex;align-items:center;justify-content:center}" +
+            ".box{text-align:center}.title{font-size:24px;font-weight:700}" +
+            ".sub{margin-top:10px;color:#8a91a6;font-size:14px}</style></head>" +
+            "<body><div class='box'><div class='title'>大肥鱼ssh</div>" +
+            "<div class='sub'>正在启动本地服务…</div></div></body></html>";
 
     private WebView webView;
     private ProgressBar progressBar;
@@ -42,7 +58,6 @@ public class MainActivity extends Activity {
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
-        progressBar.setVisibility(View.GONE);
         progressBar.setProgressTintList(ColorStateList.valueOf(Color.parseColor("#7c5cff")));
         root.addView(progressBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, progressHeight));
@@ -81,20 +96,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 progressBar.setVisibility(View.GONE);
-            }
-
-            @Override
-            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-                // Android 7.0 may not ship the Let's Encrypt ISRG Root X1 trust anchor.
-                // The app also bundles it via res/raw; this fallback only applies to our host.
-                String host = "";
-                if (error != null && error.getUrl() != null) {
-                    host = Uri.parse(error.getUrl()).getHost();
-                }
-                if ("ssh-web.cc.cd".equalsIgnoreCase(host)) {
-                    handler.proceed();
-                } else {
-                    handler.cancel();
+                if (url != null && url.startsWith("http://127.0.0.1:")) {
+                    view.clearHistory();
                 }
             }
         });
@@ -130,11 +133,51 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        } else {
-            webView.loadUrl(HOME_URL);
+        webView.loadDataWithBaseURL(null, LOADING_HTML, "text/html", "utf-8", null);
+        startLocalPanel();
+    }
+
+    private void loadLocalPanel(int port) {
+        if (webView == null) return;
+        webView.loadUrl("http://127.0.0.1:" + port + "/?local=1");
+    }
+
+    private void startLocalPanel() {
+        if (localPort > 0) {
+            loadLocalPanel(localPort);
+            return;
         }
+        synchronized (SERVER_LOCK) {
+            if (serverStarting) return;
+            serverStarting = true;
+        }
+        new Thread(() -> {
+            try {
+                if (!Python.isStarted()) {
+                    Python.start(new AndroidPlatform(getApplicationContext()));
+                }
+                PyObject module = Python.getInstance().getModule("local_runner");
+                PyObject result = module.callAttr("start_thread", getFilesDir().getAbsolutePath());
+                int port = result.toInt();
+                localPort = port;
+                runOnUiThread(() -> loadLocalPanel(port));
+            } catch (Throwable error) {
+                Log.e(TAG, "Failed to start local panel", error);
+                final String trace = Log.getStackTraceString(error);
+                runOnUiThread(() -> {
+                    if (webView == null) return;
+                    progressBar.setVisibility(View.GONE);
+                    String html = "<!DOCTYPE html><html><head><meta charset='utf-8'>" +
+                            "<meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+                            "<body style='background:#0b0d14;color:#e8ebf2;font-family:sans-serif;padding:24px'>" +
+                            "<h2>本地服务启动失败</h2><pre style='white-space:pre-wrap;color:#ffb020'>" +
+                            TextUtils.htmlEncode(trace) + "</pre></body></html>";
+                    webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+                });
+            } finally {
+                serverStarting = false;
+            }
+        }, "dafeiyu-local-panel-start").start();
     }
 
     @Override
@@ -161,14 +204,6 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        if (webView != null) {
-            webView.saveState(outState);
-        }
     }
 
     @Override
